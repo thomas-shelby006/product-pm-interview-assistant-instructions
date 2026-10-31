@@ -1,4 +1,4 @@
-import { first, latest, nodeText, waitForDom, uniqueNodes } from '../dom.js';
+import { first, latest, nodeText, waitForDom, uniqueNodes, readVisibleConversation } from '../dom.js';
 
 const COMPOSER = ['#prompt-textarea','textarea[name="prompt-textarea"]','div[contenteditable="true"][role="textbox"]'];
 const SEND = ['button[aria-label="Send prompt"]','button[data-testid="send-button"]','button[aria-label^="Send"]'];
@@ -15,11 +15,13 @@ export function createSimpleChatGptAdapter({ doc = document, writeInMain } = {})
   const matchingNodes = text => uniqueNodes(doc, USER).filter(node => cleanUser(nodeText(node)) === text);
   const readUserTurns = () => {
     const result = [];
+    const ids = new Set();
     for (const node of uniqueNodes(doc, USER)) {
         const text = cleanUser(nodeText(node));
         if (!text) continue;
         const id = String(node.getAttribute?.('data-turn-id') || node.getAttribute?.('data-message-id') || node.id || '').trim();
-        if (id && result.some(item => item.id === id)) continue;
+        if (id && ids.has(id)) continue;
+        if (id) ids.add(id);
         result.push({ id:id || `chatgpt-user-${result.length + 1}`, text });
     }
     return result;
@@ -51,6 +53,9 @@ export function createSimpleChatGptAdapter({ doc = document, writeInMain } = {})
       return waitForDom(() => matchingNodes(expected).some(node => !baseline.has(node)), { root:doc.documentElement, ...options });
     },
     readUserTurns,
+    readConversationTurns() {
+      return readVisibleConversation(doc, { userSelectors:USER, assistantSelectors:ASSISTANT, normalizeUser:cleanUser });
+    },
     readLatestAssistantText() { return String(latest(doc, ASSISTANT)?.text || '').trim(); },
     readLatestUserTurn() {
       const hit = latest(doc, USER);

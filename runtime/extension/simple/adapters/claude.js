@@ -1,4 +1,4 @@
-import { first, latest, nodeText, waitForDom, uniqueNodes } from '../dom.js';
+import { first, latest, nodeText, waitForDom, uniqueNodes, readVisibleConversation } from '../dom.js';
 
 const COMPOSER = ['div[contenteditable="true"].ProseMirror','[contenteditable="true"][data-testid="chat-input"]'];
 const SEND = ['button[aria-label="Send message"]','button[data-testid="send-button"]','button[aria-label^="Send"]'];
@@ -51,6 +51,9 @@ export function createSimpleClaudeAdapter({ doc = document, writeInMain } = {}) 
       return waitForDom(() => matchingNodes(expected).some(node => !baseline.has(node)), { root:doc.documentElement, ...options });
     },
     readUserTurns,
+    readConversationTurns() {
+      return readVisibleConversation(doc, { userSelectors:USER, assistantSelectors:ASSISTANT, normalizeUser:cleanUser });
+    },
     readLatestAssistantText() { return String(latest(doc, ASSISTANT)?.text || '').trim(); },
     readLatestUserTurn() {
       const hit = latest(doc, USER);

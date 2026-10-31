@@ -30,7 +30,7 @@ const metaKey = sessionId => `${META_PREFIX}${sessionId}`;
 const markerKey = sessionId => `${MARKER_PREFIX}${sessionId}`;
 
 function unresolvedMutation(change) {
-  unresolvedChain = unresolvedChain.then(async () => {
+  unresolvedChain = unresolvedChain.catch(() => {}).then(async () => {
     const stored = await chrome.storage.session.get(UNRESOLVED_KEY);
     const values = { ...(stored?.[UNRESOLVED_KEY] || {}) };
     change(values);
@@ -46,7 +46,7 @@ const acceptedStore = {
     return (data?.[ACCEPTED_KEY] || []).includes(key);
   },
   add(key) {
-    receiptChain = receiptChain.then(async () => {
+    receiptChain = receiptChain.catch(() => {}).then(async () => {
       const data = await chrome.storage.session.get(ACCEPTED_KEY);
       const keys = (data?.[ACCEPTED_KEY] || []).filter(item => item !== key);
       keys.push(key);
@@ -275,6 +275,35 @@ async function reviewData(sessionId) {
   };
 }
 
+// The existing role ports are queried only when the user exports or ends a session.
+async function exportConversations(sessionId) {
+  const meta = await loadMeta(sessionId);
+  if (!meta?.roles?.sender || !meta?.roles?.receiver) return { ok:false, reason:'session_missing' };
+  const roles = ['sender', 'receiver', ...(meta.roles.comparison ? ['comparison'] : [])];
+  const inspections = await Promise.all(roles.map(role => inspectRole(sessionId, role, 'export', 12000)));
+  const windows = Object.fromEntries(roles.map((role, index) => {
+    const result = inspections[index] || {};
+    const turns = Array.isArray(result.turns) ? result.turns : [];
+    const available = result.available === true && Array.isArray(result.turns);
+    return [role, {
+      provider:meta.roles[role],
+      model:null, // Web UI model selection is not reliably exposed by the provider DOM.
+      available,
+      reason:available ? (turns.length ? '' : 'no_rendered_turns') : (result.reason || 'unavailable'),
+      turns
+    }];
+  }));
+  const incompleteRoles = roles.filter(role => !windows[role].available || !windows[role].turns.length);
+  return {
+    ok:true,
+    data:{
+      sessionId,
+      capture:{ method:'visible_dom', capturedAt:new Date().toISOString(), complete:incompleteRoles.length === 0, incompleteRoles },
+      windows
+    }
+  };
+}
+
 async function markQuestion(sessionId, message) {
   const current = await loadMarkers(sessionId);
   const next = upsertMarker(current, {
@@ -308,6 +337,7 @@ async function handleUiCommand(message) {
     case 'focus_window': return focusWindow(sessionId, String(message.role || ''));
     case 'restore_layout': return restoreLayout(sessionId);
     case 'get_review_data': return { ok:true, data:await reviewData(sessionId) };
+    case 'export_conversations': return exportConversations(sessionId);
     case 'mark_question': return markQuestion(sessionId, message);
     case 'get_end_state': return { ok:true, ...(await endState(sessionId)) };
     case 'end_session': return endSession(sessionId, Boolean(message.force));

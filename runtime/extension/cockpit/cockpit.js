@@ -201,29 +201,60 @@ function downloadJson(payload) {
   anchor.href = url;
   anchor.download = `pmia-${sessionId}-session.json`;
   anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 500);
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 async function exportSession() {
-  const result = await requestUi('get_review_data', {}, 5000);
-  const data = result?.ok ? result.data : null;
-  const readiness = deriveReadiness({ meta:snapshot.meta || {}, snapshot });
-  const inspection = data?.inspection || {};
-  downloadJson({
-    exportedAt:new Date().toISOString(),
-    version:snapshot.version || '0.12.1',
-    route:{
-      window1:snapshot.meta?.roles?.sender || null,
-      window2:snapshot.meta?.roles?.receiver || null,
-      window3:snapshot.meta?.roles?.comparison || null
-    },
-    readiness,
-    summary:data?.summary || buildSessionSummary(snapshot),
-    answerMetrics:{ window2:inspection.receiver?.metrics || null, window3:inspection.comparison?.metrics || null },
-    markers:data?.markers || [],
-    inspectionAvailable:Boolean(data),
-    trace:snapshot
-  });
+  if (exportButton.disabled) return false;
+  exportButton.disabled = true;
+  byId('statusDetail').textContent = 'Reading the three visible conversations...';
+  try {
+    const [reviewResult, exportResult] = await Promise.all([
+      requestUi('get_review_data', {}, 5000),
+      requestUi('export_conversations', {}, 18000)
+    ]);
+    const capture = exportResult?.ok ? exportResult.data : null;
+    if (!capture) {
+      byId('statusDetail').textContent = `Export failed: ${exportResult?.reason || 'provider windows unavailable'}. No windows were closed.`;
+      return false;
+    }
+    const data = reviewResult?.ok ? reviewResult.data : null;
+    const inspection = data?.inspection || {};
+    const readiness = deriveReadiness({ meta:snapshot.meta || {}, snapshot });
+    downloadJson({
+      schemaVersion:1,
+      exportedAt:new Date().toISOString(),
+      version:snapshot.version || '0.12.1',
+      sessionId,
+      route:{
+        window1:snapshot.meta?.roles?.sender || null,
+        window2:snapshot.meta?.roles?.receiver || null,
+        window3:snapshot.meta?.roles?.comparison || null
+      },
+      capture:capture.capture,
+      conversations:{
+        window1:capture.windows.sender,
+        window2:capture.windows.receiver,
+        window3:capture.windows.comparison || null
+      },
+      readiness,
+      summary:data?.summary || buildSessionSummary(snapshot),
+      answerMetrics:{ window2:inspection.receiver?.metrics || null, window3:inspection.comparison?.metrics || null },
+      markers:data?.markers || [],
+      inspectionAvailable:Boolean(data),
+      trace:snapshot
+    });
+    const complete = capture.capture?.complete === true;
+    byId('statusDetail').textContent = complete
+      ? 'Conversation export started. Verify the downloaded JSON was saved before closing.'
+      : `Partial export downloaded. Missing content: ${capture.capture?.incompleteRoles?.join(', ') || 'unknown'}. Windows remain open.`;
+    return complete;
+  } catch (error) {
+    byId('statusDetail').textContent = `Export failed: ${String(error?.message || error)}. No windows were closed.`;
+    return false;
+  } finally {
+    exportButton.disabled = false;
+  }
 }
 
 function resetEndChoices() {
@@ -238,7 +269,15 @@ async function prepareEnd() {
     for (const id of ['exportBeforeEnd','cancelEnd','endAnyway']) byId(id).hidden = false;
     return;
   }
-  if (confirm('End this PMIA session and close only its managed windows?')) await requestUi('end_session');
+  const exported = await exportSession();
+  if (!exported) {
+    byId('endState').textContent = 'Export incomplete or failed. Save the available data and retry before closing; use End anyway only to override.';
+    byId('endAnyway').hidden = false;
+    return;
+  }
+  if (confirm('Was the conversation JSON downloaded and saved? Select OK to close this managed session, or Cancel to keep all windows open.')) {
+    await requestUi('end_session');
+  }
 }
 autoForward.addEventListener('click', async () => {
   const result = await control('set_auto_forward', { enabled:!automatic });
@@ -271,7 +310,14 @@ byId('markReview').addEventListener('click', () => void markSelected('needs_revi
 byId('markFollowUp').addEventListener('click', () => void markSelected('follow_up'));
 for (const id of ['fontSize','highContrast','reducedMotion']) byId(id).addEventListener('change', saveDisplay);
 byId('endSession').addEventListener('click', () => void prepareEnd());
-byId('endAnyway').addEventListener('click', () => void requestUi('end_session', { force:true }));
+byId('endAnyway').addEventListener('click', async () => {
+  const exported = await exportSession();
+  if (confirm(exported
+    ? 'Confirm the JSON has been saved. Force-close the managed session despite unresolved deliveries?'
+    : 'The export is incomplete or failed. Force-close the managed windows anyway?')) {
+    await requestUi('end_session', { force:true });
+  }
+});
 byId('exportBeforeEnd').addEventListener('click', () => void exportSession());
 byId('cancelEnd').addEventListener('click', () => {
   resetEndChoices();

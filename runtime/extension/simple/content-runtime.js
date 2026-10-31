@@ -22,7 +22,16 @@ export function createSimpleContentRuntime({ config, adapter, port, senderState 
     try { port.postMessage({ type:'turn', turn:item }); }
     catch { receipts.get(item.turnId)?.(false); }
   });
-  function inspect() {
+  function inspect(scope = 'review') {
+    if (scope === 'export') {
+      try {
+        const turns = adapter.readConversationTurns?.();
+        if (!Array.isArray(turns)) return { available:false, role:config.role, provider:config.provider, reason:'export_not_supported', turns:[] };
+        return { available:true, role:config.role, provider:config.provider, turns };
+      } catch (error) {
+        return { available:false, role:config.role, provider:config.provider, reason:'extraction_failed', turns:[] };
+      }
+    }
     if (config.role === 'sender') return {
       available:true, role:config.role, provider:config.provider,
       recentQuestions:normalizeRecentQuestions(adapter.readUserTurns?.() || [], 20)
@@ -34,7 +43,7 @@ export function createSimpleContentRuntime({ config, adapter, port, senderState 
     port.postMessage({ type:'register', ...config });
     port.onMessage.addListener(message => {
       if (message?.type === 'inspect_request' && message.requestId) {
-        port.postMessage({ type:'inspect_result', requestId:message.requestId, result:inspect() });
+        port.postMessage({ type:'inspect_result', requestId:message.requestId, result:inspect(message.scope) });
       }
     });
     if (config.role === 'sender') {

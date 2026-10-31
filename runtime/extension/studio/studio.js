@@ -29,7 +29,7 @@ export function buildBootText(resumeText, jdText) {
   return `${header}\n\nResume:\n${String(resumeText || '').trim().slice(0, 14000)}\n\nJob description:\n${String(jdText || '').trim().slice(0, 14000)}`.trim();
 }
 
-function request(type, payload, timeoutMs = 30000) {
+function request(type, payload, timeoutMs = 90000) {
   const requestId = `studio-${++requestSeq}`;
   const port = chrome.runtime.connect({ name:'pmia-simple' });
   return new Promise(resolve => {

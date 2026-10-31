@@ -52,6 +52,35 @@ export function uniqueNodes(doc, selectors) {
   return result;
 }
 
+// Called only for an explicit session export; never during sender scanning.
+export function readVisibleConversation(doc, { userSelectors = [], assistantSelectors = [], normalizeUser = text => text } = {}) {
+  const roles = new Map();
+  for (const node of uniqueNodes(doc, userSelectors)) roles.set(node, 'user');
+  for (const node of uniqueNodes(doc, assistantSelectors)) if (!roles.has(node)) roles.set(node, 'assistant');
+  const ordered = [...roles.keys()].sort((a, b) => {
+    const position = a.compareDocumentPosition?.(b) || 0;
+    return position & 4 ? -1 : position & 2 ? 1 : 0;
+  });
+  const turns = [];
+  for (const node of ordered) {
+    const role = roles.get(node);
+    // One message can match a provider wrapper and its inner content selector.
+    let ancestor = node.parentElement;
+    let nested = false;
+    while (ancestor) {
+      if (roles.get(ancestor) === role) { nested = true; break; }
+      ancestor = ancestor.parentElement;
+    }
+    if (nested || node.hidden || node.getAttribute?.('aria-hidden') === 'true') continue;
+    const raw = nodeText(node);
+    const text = role === 'user' ? String(normalizeUser(raw) || '').trim() : raw;
+    if (!text) continue;
+    const id = String(node.getAttribute?.('data-turn-id') || node.getAttribute?.('data-message-id') || node.id || '').trim();
+    turns.push({ id:id || `${role}-${turns.length + 1}`, role, text });
+  }
+  return turns;
+}
+
 export function setSimpleText(node, text) {
   if (!node) return false;
   const value = String(text ?? '');

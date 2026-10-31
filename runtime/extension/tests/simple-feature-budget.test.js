@@ -46,6 +46,7 @@ test('user feature modules never become delivery primitive dependencies', () => 
 test('cockpit has one primary control set and no retired operator surface', () => {
   const html = read('cockpit/index.html');
   const controls = html.match(/<div class="controls"[\s\S]*?<\/div>/)?.[0] || '';
-  assert.equal((controls.match(/<button/g) || []).length, 5);
+  assert.equal((controls.match(/<button/g) || []).length, 2);
+  for (const id of ['autoForward','sendGathered','export']) assert.match(html, new RegExp(`id="${id}"`));
   assert.doesNotMatch(html, /Runtime Pilot|Reliability Center|Operations Lab|Production Control/i);
 });

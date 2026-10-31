@@ -5,9 +5,13 @@ import fs from 'node:fs';
 const root = new URL('../cockpit/', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, root), 'utf8');
 
-test('cockpit is a compact five-control dock', () => {
+test('cockpit keeps two prominent controls and secondary actions in Tools', () => {
   const html = read('index.html');
   for (const id of ['autoForward','pause','sendGathered','export','help']) assert.match(html, new RegExp(`id="${id}"`));
+  const dock = html.split('<dialog')[0];
+  assert.match(dock, /id="pause"/);
+  assert.match(dock, /id="help"/);
+  assert.doesNotMatch(dock, /id="autoForward"|id="sendGathered"|id="export"/);
   assert.match(html, /Window 1/i);
   assert.match(html, /Window 2/i);
   assert.match(html, /Window 3/i);

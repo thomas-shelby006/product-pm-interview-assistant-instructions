@@ -3,8 +3,32 @@ import assert from 'node:assert/strict';
 
 const chatgpt = await import('../simple/adapters/chatgpt.js').catch(() => null);
 const claude = await import('../simple/adapters/claude.js').catch(() => null);
-const claudeMain = await import('../simple/claude-main-writer.js').catch(() => null);
-const chatgptMain = await import('../simple/chatgpt-main-writer.js').catch(() => null);
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+// Execute the actual manifest-loaded MAIN-world scripts, not test-only copies.
+function runMainWriter(provider, document, text) {
+  const source = readFileSync(new URL(`../simple/${provider}-main.js`, import.meta.url), 'utf8');
+  const listeners = new Map();
+  const responses = [];
+  class TestEvent {
+    constructor(type, details = {}) { this.type = type; Object.assign(this, details); }
+  }
+  class TestCustomEvent extends TestEvent {
+    constructor(type, options = {}) { super(type); this.detail = options.detail; }
+  }
+  const window = {
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    dispatchEvent(event) { responses.push(event.detail); },
+    getSelection:() => document.defaultView?.getSelection?.()
+  };
+  vm.runInNewContext(source, { window, document, Event:TestEvent, InputEvent:TestEvent,
+    CustomEvent:TestCustomEvent, HTMLTextAreaElement:class {} });
+  const handler = listeners.get(`pmia-simple:${provider}-write`);
+  assert.equal(typeof handler, 'function');
+  handler({ detail:{ requestId:'writer-test', text } });
+  return responses.at(-1);
+}
 
 function element({ text = '', attrs = {}, disabled = false } = {}) {
   return {
@@ -30,8 +54,6 @@ function docWith(map = {}) {
 test('simple provider modules exist', () => {
   assert.ok(chatgpt);
   assert.ok(claude);
-  assert.ok(claudeMain);
-  assert.ok(chatgptMain);
 });
 
 test('ChatGPT verifies current semantic rendered user turn before success', async () => {
@@ -65,7 +87,7 @@ test('Claude MAIN writer updates Tiptap editor and emits bubbled input', () => {
   };
   composer.dispatchEvent = event => { if (event.type === 'input') inputEvents += 1; return true; };
   const doc = docWith({ 'div[contenteditable="true"].ProseMirror':[composer] });
-  const result = claudeMain.writeClaudeComposerInMain(doc, 'Tradeoff?');
+  const result = runMainWriter('claude', doc, 'Tradeoff?');
   assert.equal(result.ok, true);
   assert.equal(inputEvents, 1);
   assert.ok(setContentArg);
@@ -101,7 +123,7 @@ test('ChatGPT MAIN writer uses framework editor state when available', () => {
   };
   composer.dispatchEvent = event => { if (event.type === 'input') inputEvents += 1; return true; };
   const doc = docWith({ '#prompt-textarea':[composer] });
-  const result = chatgptMain.writeChatGptComposerInMain(doc, 'Activation metric?');
+  const result = runMainWriter('chatgpt', doc, 'Activation metric?');
   assert.equal(result.ok, true);
   assert.equal(inputEvents, 1);
   assert.ok(setContentArg);
@@ -142,7 +164,7 @@ test('ChatGPT MAIN writer synchronizes ProseMirror state without node.editor', (
     composer.innerText = value;
     return true;
   };
-  const result = chatgptMain.writeChatGptComposerInMain(doc, 'Activation metric?');
+  const result = runMainWriter('chatgpt', doc, 'Activation metric?');
   assert.equal(result.ok, true);
   assert.equal(inserted, 'Activation metric?');
   assert.equal(selected, true);
@@ -166,7 +188,7 @@ test('ChatGPT MAIN writer uses React before-input fallback when Send state is ab
   doc.defaultView = { getSelection:() => ({ removeAllRanges(){}, addRange(){} }) };
   doc.createRange = () => ({ selectNodeContents(){} });
   doc.execCommand = (_name, _ui, value) => { composer.innerText = value; composer.textContent = value; return true; };
-  const result = chatgptMain.writeChatGptComposerInMain(doc, 'Activation metric?');
+  const result = runMainWriter('chatgpt', doc, 'Activation metric?');
   assert.equal(result.ok, true);
   assert.equal(beforeInputCalls, 1);
 });
