@@ -11,12 +11,13 @@ export function createSimpleClaudeAdapter({ doc = document, writeInMain } = {}) 
   const composer = () => first(doc, COMPOSER);
   const send = () => first(doc, SEND);
   const cleanUser = value => String(value || '').replace(/^\s*You said:\s*/i, '').trim();
+  const timestampChrome = text => /^(?:just now|yesterday|\d+\s+minutes?\s+ago|\d+\s+hours?\s+ago)(?:\s+\d{1,2}:\d{2}\s*[AP]M)?$/i.test(normalizeText(text).replace(/\n/g, ' ')) || /^\d{1,2}:\d{2}\s*[AP]M$/i.test(normalizeText(text));
   const matchingNodes = text => uniqueNodes(doc, USER).filter(node => textsMatchRendered(cleanUser(nodeText(node)), text));
   const readUserTurns = () => {
     const result = [];
     for (const node of uniqueNodes(doc, USER)) {
         const text = normalizeText(cleanUser(nodeText(node)));
-        if (!text || /^(?:just now|yesterday|\d+\s+minutes?\s+ago|\d+\s+hours?\s+ago)(?:\s+\d{1,2}:\d{2}\s*[AP]M)?$/i.test(text.replace(/\n/g, ' ')) || /^\d{1,2}:\d{2}\s*[AP]M$/i.test(text)) continue;
+        if (!text || timestampChrome(text)) continue;
         const id = String(node.getAttribute?.('data-message-id') || node.id || '').trim();
         result.push({ id:id || `claude-user-${result.length + 1}`, text });
     }
@@ -48,7 +49,7 @@ export function createSimpleClaudeAdapter({ doc = document, writeInMain } = {}) 
     },
     readUserTurns,
     readConversationTurns() {
-      return readVisibleConversation(doc, { userSelectors:USER, assistantSelectors:ASSISTANT, normalizeUser:cleanUser });
+      return readVisibleConversation(doc, { userSelectors:USER, assistantSelectors:ASSISTANT, normalizeUser:value => timestampChrome(cleanUser(value)) ? '' : cleanUser(value) });
     },
     readLatestAssistantText() { return String(latest(doc, ASSISTANT)?.text || '').trim(); },
     readLatestUserTurn() { const hit = latest(doc, USER); return hit ? { id:String(hit.node?.id || ''), text:normalizeText(cleanUser(hit.text)) } : null; }

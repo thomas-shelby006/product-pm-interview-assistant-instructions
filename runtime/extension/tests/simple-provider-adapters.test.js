@@ -136,6 +136,24 @@ test('Claude keeps a real question that begins with a relative time', () => {
   assert.deepEqual(adapter.readUserTurns(), [{ id:'y1', text:question }]);
 });
 
+test('Claude conversation read skips timestamp chrome between a question and its reply', () => {
+  const question = 'Yesterday, our activation rate fell by 20%. How would you investigate?';
+  const user = element({ text:question, attrs:{'data-testid':'user-message','data-message-id':'y1'} });
+  const chrome = element({ text:'1 minute ago\n2:15 PM', attrs:{'data-testid':'user-message-timestamp'} });
+  const answer = element({ text:'Start with the funnel.', attrs:{'data-testid':'assistant-message','data-message-id':'a1'} });
+  const doc = docWith({
+    '[data-testid="user-message"]':[user],
+    '[data-testid*="user-message"]':[user, chrome],
+    '[data-testid="assistant-message"]':[answer]
+  });
+  const adapter = claude.createSimpleClaudeAdapter({ doc, writeInMain:async () => ({ ok:true }) });
+  assert.deepEqual(adapter.readUserTurns(), [{ id:'y1', text:question }]);
+  assert.deepEqual(adapter.readConversationTurns(), [
+    { id:'y1', role:'user', text:question },
+    { id:'a1', role:'assistant', text:'Start with the funnel.' }
+  ]);
+});
+
 test('Claude adapter never reports write success without MAIN bridge acknowledgement', async () => {
   const composer = element({ text:'Tradeoff?' });
   const send = element();

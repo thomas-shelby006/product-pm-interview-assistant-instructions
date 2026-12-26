@@ -11,7 +11,7 @@ function committedSenderTurns(adapter) {
   let pending = '';
   for (const turn of adapter.readConversationTurns() || []) {
     const text = normalizeText(turn?.text);
-    if (turn?.role === 'user' && text) pending = text;
+    if (turn?.role === 'user' && text && users.some(user => compareKey(user.text) === compareKey(text))) pending = text;
     else if (pending && turn?.role === 'assistant' && text) { committed.push(pending); pending = ''; }
   }
   let from = 0;
