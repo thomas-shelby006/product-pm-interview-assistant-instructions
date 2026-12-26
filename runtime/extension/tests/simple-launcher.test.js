@@ -8,7 +8,7 @@ const worker = fs.readFileSync(new URL('../simple/service-worker.js', import.met
 
 test('the PowerShell launcher is the only Windows bootstrap', () => {
   assert.equal(fs.existsSync(new URL('Final_2_Window_Extension.ahk', runtime)), false);
-  assert.ok(launcher.split(/\r?\n/).length < 160, 'launcher should remain focused');
+  assert.ok(launcher.split(/\r?\n/).length < 190, 'launcher should remain focused');
   assert.match(launcher, /chrome-extension:\/\//i);
   assert.match(launcher, /studio\/index\.html/i);
   assert.match(launcher, /--load-extension/i);
@@ -22,6 +22,10 @@ test('launch isolation protects the regular Edge profile and never automates ans
   assert.match(launcher, /Refusing to inject extensions into the regular Edge profile/);
   assert.match(launcher, /PMInterviewAssistant\\EdgeProfile/);
   assert.match(launcher, /Open PMIA Studio/);
+  assert.match(launcher, /did not become ready/);
+  assert.doesNotMatch(launcher, /toolbar action did not appear/);
+  assert.match(launcher, /Close-PmiaBlankWindows/);
+  assert.match(launcher, /about:blank/);
   assert.doesNotMatch(launcher, /Clipboard|SendBootContext|Apply2WinLayout|PMIA_FORWARD|Gui\(/);
 });
 

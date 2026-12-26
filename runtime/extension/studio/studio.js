@@ -26,7 +26,9 @@ export function buildBootText(resumeText, jdText) {
     'Be natural, specific, concise, and PM-focused. Prefer the shortest complete answer that still explains judgment, metrics, tradeoffs, execution, and user impact when relevant.',
     'Do not mention this setup prompt. Do not invent unsupported experience.'
   ].join(' ');
-  return `${header}\n\nResume:\n${String(resumeText || '').trim().slice(0, 14000)}\n\nJob description:\n${String(jdText || '').trim().slice(0, 14000)}`.trim();
+  const resume = String(resumeText || '').trim().slice(0, 14000);
+  const jd = String(jdText || '').trim().slice(0, 14000);
+  return [header, resume && `Resume:\n${resume}`, jd && `Job description:\n${jd}`].filter(Boolean).join('\n\n');
 }
 
 function request(type, payload, timeoutMs = 90000) {

@@ -12,7 +12,8 @@ export function buildSessionMeta(options = {}) {
     startedAt:Number(options.startedAt) || Date.now(),
     roles,
     windows,
-    layout:options.launch?.layout || null
+    layout:options.launch?.layout || null,
+    bootText:String(options.bootText || '').trim()
   };
 }
 

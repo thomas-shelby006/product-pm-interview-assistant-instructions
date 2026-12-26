@@ -39,7 +39,7 @@ test('answer runtime returns terminal result only after delivery contract comple
   const calls = [];
   const adapter = {
     async write(text) { calls.push(['write',text]); return true; },
-    verifyComposer() { return true; },
+    verifyComposer() { return !calls.some(value => value[0] === 'submit'); },
     submit() { calls.push(['submit']); return true; },
     async verifyRenderedTurn() { calls.push(['rendered']); return true; }
   };
@@ -78,6 +78,105 @@ test('answer inspection returns metrics without raw answer text', () => {
   assert.equal(result.result.available, true);
   assert.equal(result.result.metrics.wordCount, 4);
   assert.equal('text' in result.result, false);
+});
+
+test('sender boot delivery writes only when the last rendered messages do not already contain boot text', async () => {
+  const port = fakePort();
+  const calls = [];
+  let turns = [];
+  const adapter = {
+    isReady:() => true,
+    readUserTurns:() => turns,
+    async write(text) { calls.push(['write',text]); turns = [{ id:'boot-1', text }]; return true; },
+    verifyComposer() { return !calls.some(value => value[0] === 'submit'); },
+    submit() { calls.push(['submit']); return true; },
+    async verifyRenderedTurn() { calls.push(['rendered']); return true; }
+  };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  port.emit({ type:'deliver_boot', requestId:'b1', turn:{ sessionId:'s1', turnId:'boot:1', text:'You are a Product Manager interview assistant.', kind:'boot' } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const first = port.sent.find(value => value.type === 'delivery_result' && value.requestId === 'b1');
+  assert.equal(first?.result.stage, 'rendered');
+  assert.deepEqual(calls.map(value => value[0]), ['write','submit','rendered']);
+  assert.equal(port.sent.find(value => value.type === 'turn')?.turn.text, 'You are a Product Manager interview assistant.');
+
+  port.emit({ type:'deliver_boot', requestId:'b2', turn:{ sessionId:'s1', turnId:'boot:2', text:'You are a Product Manager interview assistant.', kind:'boot' } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const second = port.sent.find(value => value.type === 'delivery_result' && value.requestId === 'b2');
+  assert.equal(second?.result.reason, 'already_present');
+  assert.equal(calls.filter(value => value[0] === 'write').length, 1);
+});
+
+test('sender still forwards boot to the answer windows when Window 1 render proof fails after submit', async () => {
+  const port = fakePort();
+  let sent = false;
+  const adapter = {
+    isReady:() => true,
+    readUserTurns:() => [],
+    async write() { return true; },
+    verifyComposer() { return !sent; },
+    submit() { sent = true; return true; },
+    async verifyRenderedTurn() { return false; }
+  };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  port.emit({ type:'deliver_boot', requestId:'b3', turn:{ sessionId:'s1', turnId:'boot:3', text:'You are a Product Manager interview assistant.', kind:'boot' } });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const result = port.sent.find(value => value.type === 'delivery_result' && value.requestId === 'b3');
+  assert.equal(result?.result.stage, 'rendered');
+  assert.equal(port.sent.find(value => value.type === 'turn')?.turn.text, 'You are a Product Manager interview assistant.');
+});
+
+test('sender waits for the Window 1 assistant reply before forwarding a growing question', async () => {
+  const port = fakePort();
+  let users = [];
+  let convo = [];
+  const adapter = { readUserTurns:() => users, readConversationTurns:() => convo };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  users = [{ id:'q1', text:'Introduce' }];
+  convo = [{ role:'user', text:'Introduce' }];
+  await runtime.scanSender();
+  users = [{ id:'q1', text:'Introduce yourself.' }];
+  convo = [{ role:'user', text:'Introduce yourself.' }];
+  await runtime.scanSender();
+  assert.equal(port.sent.filter(value => value.type === 'turn').length, 0);
+  convo = [{ role:'user', text:'Introduce yourself.' }, { role:'assistant', text:'Hi, I am a product manager.' }];
+  await runtime.scanSender();
+  const sent = port.sent.filter(value => value.type === 'turn');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].turn.text, 'Introduce yourself.');
+});
+
+test('sender does not forward the boot prompt again after Window 1 renders it', async () => {
+  const port = fakePort();
+  const boot = 'You are a Product Manager interview assistant.';
+  let turns = [];
+  let sent = false;
+  const adapter = {
+    isReady:() => true,
+    readUserTurns:() => turns,
+    async write(text) { turns = [{ id:'chatgpt-user-1', text }]; return true; },
+    verifyComposer() { return !sent; },
+    submit() { sent = true; return true; },
+    async verifyRenderedTurn() { return true; }
+  };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  port.emit({ type:'deliver_boot', requestId:'b4', turn:{ sessionId:'s1', turnId:'boot:4', text:boot, kind:'boot' } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  turns = [{ id:'prompt-boot', text:boot }];
+  await runtime.scanSender();
+  assert.equal(port.sent.filter(value => value.type === 'turn').length, 1);
 });
 
 test('resumed sender scans current DOM instead of baselining first live turn', async () => {

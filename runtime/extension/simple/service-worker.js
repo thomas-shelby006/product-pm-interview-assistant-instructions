@@ -2,7 +2,7 @@ import { createSimpleCoordinator } from './coordinator.js';
 import { createSimplePortRouter } from './port-router.js';
 import { createStageLog } from './stage-log.js';
 import { launchSimpleSession } from './launch.js';
-import { launchIsReady } from './launch-status.js';
+import { normalizeText } from './protocol.js';
 import { buildSessionMeta, deriveEndState, managedWindowIds, providerLoginBlocker, roleWindowId } from './session-tools.js';
 import { buildSessionSummary } from './session-summary.js';
 import { normalizeMarkers, upsertMarker } from './markers.js';
@@ -19,6 +19,7 @@ const stageLoads = new Map();
 const metaCache = new Map();
 const inspectionPending = new Map();
 const controlPending = new Map();
+const bootPending = new Map();
 const controlsBySession = new Map();
 let receiptChain = Promise.resolve();
 let unresolvedChain = Promise.resolve();
@@ -179,7 +180,7 @@ async function launchFromStudio(message) {
     cockpitUrl:chrome.runtime.getURL('cockpit/index.html'),
     createWindow:spec => chrome.windows.create(spec)
   });
-  const meta = await saveMeta(buildSessionMeta({ sessionId, roles:launch.roles, launch, startedAt }));
+  const meta = await saveMeta(buildSessionMeta({ sessionId, roles:launch.roles, launch, startedAt, bootText:message.bootText }));
   const deadline = Date.now() + 35000;
   let blocker = null;
   while (Date.now() <= deadline && !roles.every(role => rolePorts.has(roleKey(sessionId, role)))) {
@@ -187,14 +188,10 @@ async function launchFromStudio(message) {
     if (blocker) break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const rolesReady = !blocker && roles.every(role => rolePorts.has(roleKey(sessionId, role)));
-  const bootText = String(message.bootText || '').trim();
-  let boot = null;
-  if (rolesReady && bootText) boot = await coordinator.dispatchBoot({ sessionId, text:bootText });
-  const ok = rolesReady && launchIsReady({ roles, hasBoot:Boolean(bootText), boot });
+  const ok = !blocker && roles.every(role => rolePorts.has(roleKey(sessionId, role)));
   publishSnapshot(sessionId);
-  return { ok, sessionId, launch, boot, roles, meta, errorCode:blocker?.code || '', blocker,
-    error:ok ? '' : (blocker?.detail || (rolesReady ? 'boot_not_rendered' : 'provider_not_ready')) };
+  return { ok, sessionId, launch, roles, meta, errorCode:blocker?.code || '', blocker,
+    error:ok ? '' : (blocker?.detail || 'provider_not_ready') };
 }
 
 function controlSender(sessionId, command, payload = {}, origin) {
@@ -331,6 +328,21 @@ async function endSession(sessionId, force = false) {
   return { ok:true, closed, failed:settled.length - closed, unresolvedCount:state.unresolvedCount };
 }
 
+async function sendBoot(sessionId) {
+  const text = normalizeText((await loadMeta(sessionId))?.bootText);
+  if (!text) return { ok:false, reason:'boot_missing' };
+  const sender = rolePorts.get(roleKey(sessionId, 'sender'));
+  if (!sender) return { ok:false, reason:'sender_missing' };
+  if (controlsBySession.get(sessionId)?.paused) return { ok:false, reason:'paused' };
+  const requestId = `boot-${++requestSeq}`;
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { bootPending.delete(requestId); resolve({ ok:false, reason:'boot_timeout' }); }, 90000);
+    bootPending.set(requestId, { resolve, timer });
+    try { sender.postMessage({ type:'deliver_boot', requestId, turn:{ sessionId, turnId:requestId, text, kind:'boot' } }); }
+    catch { clearTimeout(timer); bootPending.delete(requestId); resolve({ ok:false, reason:'sender_missing' }); }
+  });
+}
+
 async function handleUiCommand(message) {
   const sessionId = String(message.sessionId || '').trim();
   switch (String(message.command || '')) {
@@ -341,6 +353,7 @@ async function handleUiCommand(message) {
     case 'mark_question': return markQuestion(sessionId, message);
     case 'get_end_state': return { ok:true, ...(await endState(sessionId)) };
     case 'end_session': return endSession(sessionId, Boolean(message.force));
+    case 'send_boot': return sendBoot(sessionId);
     default: return { ok:false, reason:'unknown_command' };
   }
 }
@@ -407,10 +420,12 @@ chrome.runtime.onConnect.addListener(port => {
       });
       return;
     }
-    if (message?.type === 'boot') {
-      void coordinator.dispatchBoot({ sessionId:message.sessionId, text:message.text }).then(result => {
-        port.postMessage({ type:'boot_result', requestId:message.requestId || '', result });
-      });
+    if (message?.type === 'delivery_result' && bootPending.has(message.requestId)) {
+      const item = bootPending.get(message.requestId);
+      bootPending.delete(message.requestId);
+      clearTimeout(item.timer);
+      const result = message.result || {};
+      item.resolve({ ok:result.stage === 'rendered', reason:result.reason || result.stage || 'boot_failed' });
       return;
     }
     if (message?.type === 'launch_session') {

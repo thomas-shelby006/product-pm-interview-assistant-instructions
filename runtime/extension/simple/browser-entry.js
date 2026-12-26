@@ -60,8 +60,10 @@ function loadSenderState(config, win) {
     autoForward:controls.autoForward !== false,
     paused:controls.paused === true,
     heldIds:Array.isArray(controls.heldIds) ? controls.heldIds.slice(-500) : [],
+    suppressBoot:String(controls.suppressBoot || ''),
     onControlsChange(state) {
-      try { win.sessionStorage.setItem(`${SENDER_CONTROLS_PREFIX}:${config.sessionId}`, JSON.stringify(state)); } catch {}
+      controls = { ...controls, ...state };
+      try { win.sessionStorage.setItem(`${SENDER_CONTROLS_PREFIX}:${config.sessionId}`, JSON.stringify(controls)); } catch {}
     },
     onSeenChange(keys) {
       try { win.sessionStorage.setItem(seenKey, JSON.stringify(Array.from(keys || []).slice(-500))); }

@@ -9,6 +9,8 @@
     if (typeof editorText === 'string' && editorText.trim()) return editorText.trim();
     return String(node?.value ?? node?.innerText ?? node?.textContent ?? '').trim();
   };
+  const sameText = (left, right) => String(left ?? '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim()
+    === String(right ?? '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
   const emitInput = (node, type, text, inputType = 'insertText') => {
     let event;
     try { event = new InputEvent(type, { bubbles:true, cancelable:type === 'beforeinput', inputType, data:text }); }
@@ -91,7 +93,7 @@
           } else node.textContent = text;
           emitInput(node, 'input', text);
         }
-        const matches = textOf(node) === text;
+        const matches = sameText(textOf(node), text);
         result = { requestId, ok:matches, matches };
       }
     } catch (error) {

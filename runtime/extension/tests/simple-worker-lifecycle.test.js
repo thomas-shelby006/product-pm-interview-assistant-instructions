@@ -15,3 +15,10 @@ test('worker hydrates bounded session stages before review and reconnect publica
 test('worker lifecycle recovery remains event driven with no heartbeat or background interval', () => {
   assert.doesNotMatch(worker, /chrome\.alarms|setInterval\s*\(|heartbeat/i);
 });
+
+test('launch stores boot text and waits for the Cockpit Boot prompt instead of auto-dispatching boot', () => {
+  assert.match(worker, /bootText:message\.bootText/);
+  assert.match(worker, /case 'send_boot'/);
+  assert.match(worker, /deliver_boot/);
+  assert.doesNotMatch(worker, /dispatchBoot/);
+});

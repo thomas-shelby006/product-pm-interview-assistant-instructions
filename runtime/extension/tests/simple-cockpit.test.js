@@ -5,10 +5,11 @@ import fs from 'node:fs';
 const root = new URL('../cockpit/', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, root), 'utf8');
 
-test('cockpit keeps two prominent controls and secondary actions in Tools', () => {
+test('cockpit keeps boot, pause, and tools on the dock and secondary actions in Tools', () => {
   const html = read('index.html');
-  for (const id of ['autoForward','pause','sendGathered','export','help']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['autoForward','bootPrompt','pause','sendGathered','export','help']) assert.match(html, new RegExp(`id="${id}"`));
   const dock = html.split('<dialog')[0];
+  assert.match(dock, /id="bootPrompt"/);
   assert.match(dock, /id="pause"/);
   assert.match(dock, /id="help"/);
   assert.doesNotMatch(dock, /id="autoForward"|id="sendGathered"|id="export"/);
@@ -61,7 +62,7 @@ test('Tools and Help keeps secondary features out of the dock', () => {
 
 test('cockpit uses explicit UI commands for window tools review markers and end', () => {
   const js = read('cockpit.js');
-  for (const token of ['focus_window','restore_layout','get_review_data','mark_question','get_end_state','end_session']) {
+  for (const token of ['focus_window','restore_layout','get_review_data','mark_question','get_end_state','end_session','send_boot']) {
     assert.match(js, new RegExp(token));
   }
   assert.match(js, /setInterval/);
