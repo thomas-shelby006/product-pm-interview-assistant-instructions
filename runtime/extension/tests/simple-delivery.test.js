@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const mod = await import('../simple/deliver-turn.js').catch(() => null);
+import { textsMatchRendered } from '../simple/protocol.js';
 const turn = { sessionId:'s1', turnId:'t1', text:'Metric?', kind:'question' };
 
 test('simple delivery module exists', () => assert.ok(mod));
@@ -79,6 +80,46 @@ test('delivery ignores placeholder drafts and does not append an incoming questi
   assert.equal((await mod.deliverTurn({ adapter:make('Boot prompt\nMetric?'), turn })).stage, 'rendered');
   assert.equal((await mod.deliverTurn({ adapter:make('Boot prompt Metric?'), turn })).stage, 'rendered');
   assert.deepEqual(writes, ['Metric?', 'Boot prompt\nMetric?', 'Boot prompt Metric?']);
+});
+
+test('a short prompt that ends in a period is verified after it renders', async () => {
+  let box = '';
+  const turns = [];
+  const adapter = {
+    readUserTurns:() => turns,
+    async write(text) { box = text; return true; },
+    verifyComposer(text) { return box === text; },
+    submit() { turns.push({ id:'short-1', text:box }); box = ''; return true; },
+    async verifyRenderedTurn(text) { return turns.some(turn => textsMatchRendered(turn.text, text)); }
+  };
+  const result = await mod.deliverTurn({
+    adapter,
+    turn:{ sessionId:'s1', turnId:'short', text:'Introduce yourself.', kind:'question' }
+  });
+  assert.equal(result.stage, 'rendered');
+});
+
+test('a later question is delivered even when the previous question shares its opening', async () => {
+  const shared = 'You are interviewing for a marketplace. Given declining conversion over the last two quarters, how would you improve user ';
+  const previous = `${shared}acquisition?`;
+  const next = `${shared}retention?`;
+  let box = '';
+  const turns = [{ id:'q1', text:previous }];
+  const adapter = {
+    readUserTurns:() => turns,
+    async write(text) { box = text; return true; },
+    verifyComposer(text) { return box === text; },
+    submit() { turns.push({ id:'q2', text:box }); box = ''; return true; },
+    renderedBaseline:() => new Set(),
+    async verifyRenderedTurn(text) { return turns.some(turn => textsMatchRendered(turn.text, text)); }
+  };
+  const result = await mod.deliverTurn({
+    adapter,
+    turn:{ sessionId:'s1', turnId:'q2', text:next, kind:'question' }
+  });
+  assert.equal(result.stage, 'rendered');
+  assert.equal(result.reason, undefined);
+  assert.equal(turns.at(-1).text, next);
 });
 
 test('submit without rendered provider turn is failure', async () => {

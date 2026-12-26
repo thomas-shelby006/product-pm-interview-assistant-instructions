@@ -132,6 +132,83 @@ test('sender still forwards boot to the answer windows when Window 1 render proo
   assert.equal(port.sent.find(value => value.type === 'turn')?.turn.text, 'You are a Product Manager interview assistant.');
 });
 
+test('sender forwards the answered question when an earlier Window 1 user turn never received a reply', async () => {
+  const port = fakePort();
+  let users = [];
+  let convo = [];
+  const adapter = { readUserTurns:() => users, readConversationTurns:() => convo };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  users = [{ id:'failed', text:'Canceled first attempt?' }, { id:'ok', text:'What is a north star metric?' }];
+  convo = [
+    { role:'user', text:'Canceled first attempt?' },
+    { role:'user', text:'What is a north star metric?' },
+    { role:'assistant', text:'A north star metric is the one measure of delivered value.' }
+  ];
+  await runtime.scanSender();
+  const sent = port.sent.filter(value => value.type === 'turn');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].turn.text, 'What is a north star metric?');
+});
+
+test('sender forwards an answered Claude question when timestamp chrome sits before the reply', async () => {
+  const { createSimpleClaudeAdapter } = await import('../simple/adapters/claude.js');
+  const port = fakePort();
+  const nodes = [];
+  const doc = {
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
+    querySelectorAll(selector) {
+      if (selector === '[data-testid="user-message"]') return nodes.filter(node => node.attrs['data-testid'] === 'user-message');
+      if (selector === '[data-testid*="user-message"]') return nodes.filter(node => String(node.attrs['data-testid'] || '').includes('user-message'));
+      if (selector === '[data-testid="assistant-message"]' || selector === '[data-testid*="assistant-message"]') return nodes.filter(node => node.attrs['data-testid'] === 'assistant-message');
+      return [];
+    }
+  };
+  const adapter = createSimpleClaudeAdapter({ doc, writeInMain:async () => ({ ok:true }) });
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'claude' }, adapter, port
+  });
+  runtime.start();
+  const add = (text, attrs) => {
+    const node = {
+      textContent:text, innerText:text, attrs, parentElement:null, hidden:false,
+      getAttribute(name) { return this.attrs[name] ?? null; },
+      compareDocumentPosition(other) { return nodes.indexOf(this) < nodes.indexOf(other) ? 4 : 2; }
+    };
+    nodes.push(node);
+  };
+  add('Tradeoff?', { 'data-testid':'user-message', 'data-message-id':'q1' });
+  add('1 minute ago\n2:15 PM', { 'data-testid':'user-message-timestamp' });
+  add('A tradeoff is a choice between two goods.', { 'data-testid':'assistant-message' });
+  await runtime.scanSender();
+  const sent = port.sent.filter(value => value.type === 'turn');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].turn.text, 'Tradeoff?');
+});
+
+test('sender keeps the answered question when conversation chrome is absent from user turns', async () => {
+  const port = fakePort();
+  let users = [];
+  let convo = [];
+  const adapter = { readUserTurns:() => users, readConversationTurns:() => convo };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'claude' }, adapter, port
+  });
+  runtime.start();
+  users = [{ id:'q1', text:'Tradeoff?' }];
+  convo = [
+    { role:'user', text:'Tradeoff?' },
+    { role:'user', text:'1 minute ago\n2:15 PM' },
+    { role:'assistant', text:'A tradeoff is a choice between two goods.' }
+  ];
+  await runtime.scanSender();
+  const sent = port.sent.filter(value => value.type === 'turn');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].turn.text, 'Tradeoff?');
+});
+
 test('sender waits for the Window 1 assistant reply before forwarding a growing question', async () => {
   const port = fakePort();
   let users = [];

@@ -17,13 +17,15 @@ export function textsEqual(left, right) {
   return compareKey(left) === compareKey(right);
 }
 export function textsMatchRendered(rendered, expected) {
-  const current = compareKey(String(rendered || '').replace(/^\s*You said:\s*/i, '').replace(/[.…]+$/g, ''));
+  const raw = compareKey(String(rendered || '').replace(/^\s*You said:\s*/i, ''));
   const want = compareKey(expected);
-  if (!current || !want) return false;
-  if (current === want) return true;
-  const boot = want.includes('You are a Product Manager interview assistant');
-  if (!boot && want.length < 48) return false;
-  return current.includes(want) || (current.length >= 40 && want.startsWith(current)) || current.includes(want.slice(0, Math.min(80, want.length)));
+  if (!raw || !want) return false;
+  if (raw === want) return true;
+  const current = compareKey(raw.replace(/[.…]+$/g, ''));
+  const bare = compareKey(want.replace(/[.…]+$/g, ''));
+  if (current && bare && current === bare) return true;
+  if (!current || (!want.includes('You are a Product Manager interview assistant') && want.length < 48)) return false;
+  return current.includes(bare) || (current.length >= 40 && bare.startsWith(current));
 }
 export function alreadyRendered(turns, text) {
   const expected = compareKey(text);

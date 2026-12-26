@@ -1,4 +1,4 @@
-import { alreadyRendered, makeTurn, normalizeText, textsMatchRendered } from './protocol.js';
+import { alreadyRendered, compareKey, makeTurn, normalizeText, textsMatchRendered } from './protocol.js';
 import { createSimpleSender } from './sender.js';
 import { createRoleQueue } from './role-queue.js';
 import { deliverTurn } from './deliver-turn.js';
@@ -7,12 +7,20 @@ import { answerMetrics, normalizeRecentQuestions } from './inspection.js';
 function committedSenderTurns(adapter) {
   const users = Array.from(adapter.readUserTurns?.() || []);
   if (typeof adapter.readConversationTurns !== 'function') return users;
-  let n = 0, wait = false;
-  for (const t of adapter.readConversationTurns() || []) {
-    if (t?.role === 'user' && normalizeText(t.text)) wait = true;
-    else if (wait && t?.role === 'assistant' && normalizeText(t.text)) { n += 1; wait = false; }
+  const committed = [];
+  let pending = '';
+  for (const turn of adapter.readConversationTurns() || []) {
+    const text = normalizeText(turn?.text);
+    if (turn?.role === 'user' && text && users.some(user => compareKey(user.text) === compareKey(text))) pending = text;
+    else if (pending && turn?.role === 'assistant' && text) { committed.push(pending); pending = ''; }
   }
-  return users.slice(0, n);
+  let from = 0;
+  return committed.flatMap(text => {
+    const index = users.findIndex((user, i) => i >= from && compareKey(user.text) === compareKey(text));
+    if (index < 0) return [];
+    from = index + 1;
+    return [users[index]];
+  });
 }
 
 export function createSimpleContentRuntime({ config, adapter, port, senderState = {} } = {}) {

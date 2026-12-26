@@ -74,6 +74,13 @@ test('cockpit has exactly one controller entry point', () => {
   assert.equal((html.match(/<script type="module" src="cockpit\.js"><\/script>/g) || []).length, 1);
   assert.doesNotMatch(html, /runtime\.js/);
 });
+test('cockpit lets a live delivery issue replace a finished boot note', () => {
+  const js = read('cockpit.js');
+  assert.match(js, /ready\.state === 'ready'/);
+  assert.match(js, /Sending boot prompt/);
+  assert.match(js, /showBoot \? bootNote : ready\.label/);
+  assert.match(js, /showBoot \? bootNote : ready\.detail/);
+});
 test('cockpit reconnects its UI port after MV3 worker suspension without a heartbeat', () => {
   const js = read('cockpit.js');
   assert.match(js, /createResilientPort/);
