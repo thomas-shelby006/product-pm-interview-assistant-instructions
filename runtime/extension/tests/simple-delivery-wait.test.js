@@ -9,7 +9,7 @@ test('delivery waits for a temporarily unavailable provider write without duplic
   let submits = 0;
   const adapter = {
     async write() { writes += 1; return writes >= 3; },
-    verifyComposer() { return writes >= 3; },
+    verifyComposer() { return writes >= 3 && submits === 0; },
     submit() { submits += 1; return true; },
     async verifyRenderedTurn() { return true; }
   };
@@ -24,7 +24,7 @@ test('delivery waits for Send availability after one successful composer write',
   let submits = 0;
   const adapter = {
     async write() { writes += 1; return true; },
-    verifyComposer() { return true; },
+    verifyComposer() { return submits < 4; },
     submit() { submits += 1; return submits >= 4; },
     async verifyRenderedTurn() { return true; }
   };

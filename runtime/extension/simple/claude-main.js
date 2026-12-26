@@ -18,7 +18,9 @@
         try { composer.dispatchEvent(new InputEvent('input', { bubbles:true, inputType:'insertText', data:text })); }
         catch { composer.dispatchEvent(new Event('input', { bubbles:true })); }
         const current = String(editor.getText?.() ?? composer.innerText ?? composer.textContent ?? '').trim();
-        result = { requestId, ok:changed !== false && current === text, matches:current === text };
+        const same = value => String(value ?? '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+        const matches = same(current) === same(text);
+        result = { requestId, ok:changed !== false && matches, matches };
       }
     } catch (error) {
       result = { requestId, ok:false, matches:false, reason:String(error?.message || error).slice(0, 160) };

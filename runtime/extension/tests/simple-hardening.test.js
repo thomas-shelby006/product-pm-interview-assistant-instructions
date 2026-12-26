@@ -86,12 +86,13 @@ for (const [name, create, selector] of [
 
 test('deliverTurn passes a pre-submit baseline into proof verification', async () => {
   let baselineValue;
+  let submitted = false;
   const marker = new Set([1]);
   const result = await deliverTurn({
     turn:{ sessionId:'s', turnId:'q', text:'Test?' },
     adapter:{
       renderedBaseline:() => marker,
-      write:async () => true, verifyComposer:() => true, submit:() => true,
+      write:async () => true, verifyComposer:() => !submitted, submit:() => { submitted = true; return true; },
       verifyRenderedTurn:async (_text, options) => { baselineValue=options.baseline; return true; }
     }
   });

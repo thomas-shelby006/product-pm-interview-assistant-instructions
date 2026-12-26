@@ -9,15 +9,16 @@ test('simple delivery module exists', () => assert.ok(mod));
 test('delivery succeeds only after write submit and rendered proof', async () => {
   const calls = [];
   const stages = [];
+  let sent = false;
   const adapter = {
     async write(text) { calls.push(['write',text]); return true; },
-    verifyComposer(text) { calls.push(['verifyComposer',text]); return true; },
-    submit() { calls.push(['submit']); return true; },
+    verifyComposer(text) { calls.push(['verifyComposer',text]); return !sent; },
+    submit() { calls.push(['submit']); sent = true; return true; },
     async verifyRenderedTurn(text) { calls.push(['rendered',text]); return true; }
   };
   const result = await mod.deliverTurn({ adapter, turn, onStage:value => stages.push(value.stage) });
   assert.equal(result.stage, 'rendered');
-  assert.deepEqual(calls.map(value => value[0]), ['write','verifyComposer','submit','rendered']);
+  assert.deepEqual(calls.map(value => value[0]), ['write','verifyComposer','submit','verifyComposer','rendered']);
   assert.deepEqual(stages, ['composer_written','submitted','rendered']);
 });
 
@@ -33,11 +34,59 @@ test('composer fill without submit is failure', async () => {
   assert.equal(result.reason, 'submit_unavailable');
 });
 
+test('already rendered boot text is complete without rewriting the composer', async () => {
+  const calls = [];
+  const adapter = {
+    readUserTurns() { return [{ id:'b1', text:'Please use this. You are a Product Manager interview assistant. Extra note' }]; },
+    async write(text) { calls.push(['write',text]); return true; },
+    verifyComposer() { return true; },
+    submit() { calls.push(['submit']); return true; },
+    async verifyRenderedTurn() { calls.push(['rendered']); return true; }
+  };
+  const result = await mod.deliverTurn({
+    adapter,
+    turn:{ sessionId:'s1', turnId:'boot:1', text:'You are a Product Manager interview assistant.', kind:'boot' }
+  });
+  assert.equal(result.stage, 'rendered');
+  assert.equal(result.reason, 'already_present');
+  assert.deepEqual(calls, []);
+});
+
+test('delivery appends an existing composer draft and waits until send clears the box', async () => {
+  let box = 'Boot prompt';
+  const adapter = {
+    composerText:() => box,
+    async write(text) { box = text; return true; },
+    verifyComposer(text) { return box === text; },
+    submit() { box = ''; return true; },
+    async verifyRenderedTurn(text) { return text === 'Boot prompt\nMetric?'; }
+  };
+  const result = await mod.deliverTurn({ adapter, turn });
+  assert.equal(result.stage, 'rendered');
+  assert.equal(box, '');
+});
+
+test('delivery ignores placeholder drafts and does not append an incoming question twice', async () => {
+  const writes = [];
+  const make = box => ({
+    composerText:() => box,
+    async write(text) { writes.push(text); box = text; return true; },
+    verifyComposer(text) { return box === text; },
+    submit() { box = ''; return true; },
+    async verifyRenderedTurn() { return true; }
+  });
+  assert.equal((await mod.deliverTurn({ adapter:make('Ask ChatGPT'), turn })).stage, 'rendered');
+  assert.equal((await mod.deliverTurn({ adapter:make('Boot prompt\nMetric?'), turn })).stage, 'rendered');
+  assert.equal((await mod.deliverTurn({ adapter:make('Boot prompt Metric?'), turn })).stage, 'rendered');
+  assert.deepEqual(writes, ['Metric?', 'Boot prompt\nMetric?', 'Boot prompt Metric?']);
+});
+
 test('submit without rendered provider turn is failure', async () => {
+  let submitted = false;
   const adapter = {
     async write() { return true; },
-    verifyComposer() { return true; },
-    submit() { return true; },
+    verifyComposer() { return !submitted; },
+    submit() { submitted = true; return true; },
     async verifyRenderedTurn() { return false; }
   };
   const result = await mod.deliverTurn({ adapter, turn });

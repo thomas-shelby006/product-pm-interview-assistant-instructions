@@ -28,6 +28,7 @@ let paused = false;
 let requestSeq = 0;
 let selectedTurnId = '';
 let cockpitBounds = null;
+let bootNote = '';
 let display = normalizeDisplayPreferences(JSON.parse(sessionStorage.getItem('pmia_display') || 'null'));
 
 const stageLabel = stage => ({ captured:'Captured', fanout:'Forwarding', composer_written:'Written', submitted:'Submitted', rendered:'Rendered', failed:'Failed' }[stage] || 'Waiting');
@@ -69,10 +70,10 @@ function roleStatus(role, turnId) {
 
 function renderStatus() {
   const ready = deriveReadiness({ meta:snapshot.meta || {}, snapshot });
-  connection.textContent = ready.label;
-  connection.classList.toggle('off', ready.state !== 'ready');
+  connection.textContent = bootNote || ready.label;
+  connection.classList.toggle('off', bootNote ? bootNote.startsWith('Boot failed') : ready.state !== 'ready');
   byId('readiness').textContent = ready.label;
-  byId('statusDetail').textContent = ready.detail;
+  byId('statusDetail').textContent = bootNote || ready.detail;
   const latest = [...(snapshot.stages || [])].reverse().find(value => value.turnId)?.turnId || '';
   for (const role of ['sender','receiver','comparison']) {
     const node = path.querySelector(`[data-role="${role}"] em`);
@@ -294,6 +295,15 @@ pause.addEventListener('click', async () => {
 sendGathered.addEventListener('click', async () => {
   const result = await control('send_gathered');
   if (!result.ok) byId('statusDetail').textContent = result.reason || 'Gathered turn not accepted';
+});
+byId('bootPrompt').addEventListener('click', async () => {
+  byId('bootPrompt').disabled = true;
+  bootNote = 'Sending boot prompt';
+  renderStatus();
+  const result = await requestUi('send_boot', {}, 90000);
+  byId('bootPrompt').disabled = false;
+  bootNote = result?.ok ? (result.reason === 'already_present' ? 'Boot already present' : 'Boot prompt sent') : `Boot failed · ${result?.reason || 'unavailable'}`;
+  renderStatus();
 });
 exportButton.addEventListener('click', () => void exportSession());
 byId('help').addEventListener('click', () => void openTools());

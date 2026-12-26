@@ -26,6 +26,8 @@ test('Studio boot text is concise and separates static behavior from Resume and 
   assert.match(js, /Product Manager interview assistant/i);
   assert.match(js, /Resume:/);
   assert.match(js, /Job description:/);
+  assert.match(js, /resume && `Resume:/);
+  assert.match(js, /jd && `Job description:/);
   assert.doesNotMatch(js, /MULTIPLE INTERVIEWER QUESTIONS WERE RECEIVED/i);
 });
 

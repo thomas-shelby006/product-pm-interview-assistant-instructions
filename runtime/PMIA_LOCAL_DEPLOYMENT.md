@@ -24,7 +24,7 @@ node runtime/scripts/run-simple-provider-fixture-smoke.mjs
 
 ## Cold-start verification
 
-The launcher waits until the Edge toolbar exposes the PMIA extension before opening the Studio URL. This avoids the first-run network-error tab observed when Edge attempted an extension URL before loading an unpacked extension. An isolated fresh-profile launch was verified to display `PMIA Studio`.
+The launcher starts the dedicated Edge profile, waits until the PMIA extension is registered and enabled, then opens the Studio URL. It does not depend on the toolbar button being visible. This avoids the first-run network-error tab observed when Edge attempted an extension URL before loading an unpacked extension.
 
 ## Live provider acceptance status
 

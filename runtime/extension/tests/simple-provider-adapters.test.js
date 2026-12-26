@@ -71,10 +71,30 @@ test('ChatGPT verifies current semantic rendered user turn before success', asyn
   } });
   assert.equal(adapter.isReady(), true);
   assert.equal(await adapter.write('Activation metric?'), true);
+  composer.innerText = 'Activation  metric?'; composer.textContent = 'Activation  metric?'; composer.value = 'Activation  metric?';
   assert.equal(adapter.verifyComposer('Activation metric?'), true);
   assert.equal(adapter.submit(), true);
   assert.equal(await adapter.verifyRenderedTurn('Activation metric?', { timeoutMs:0 }), true);
   assert.deepEqual(adapter.readUserTurns(), [{ id:'t1', text:'Activation metric?' }]);
+});
+
+test('ChatGPT reads the current user bubble and assistant response markers', async () => {
+  const composer = element();
+  const send = element();
+  const user = element({ text:'You are a Product Manager interview assistant. Answer the interviewer', attrs:{'data-user-message-bubble':'true'} });
+  user.closest = selector => selector === '[data-accepted-prompt-id]' ? { getAttribute:() => 'prompt-1' } : null;
+  const assistant = element({ text:'Absolutely. Please share the interviewer question.', attrs:{'data-chatgpt-assistant-response':''} });
+  const doc = docWith({
+    'div[contenteditable="true"][role="textbox"]':[composer],
+    'button[aria-label="Send prompt"]':[send],
+    '[data-user-message-bubble="true"]':[user],
+    '[data-chatgpt-assistant-response]':[assistant]
+  });
+  const adapter = chatgpt.createSimpleChatGptAdapter({ doc, writeInMain:async () => ({ ok:true, matches:true }) });
+  assert.equal(adapter.isReady(), true);
+  assert.deepEqual(adapter.readUserTurns(), [{ id:'prompt-1', text:'You are a Product Manager interview assistant. Answer the interviewer' }]);
+  assert.equal(await adapter.verifyRenderedTurn('You are a Product Manager interview assistant.', { timeoutMs:0 }), true);
+  assert.equal(adapter.readLatestAssistantText(), 'Absolutely. Please share the interviewer question.');
 });
 
 test('Claude MAIN writer updates Tiptap editor and emits bubbled input', () => {
@@ -93,6 +113,17 @@ test('Claude MAIN writer updates Tiptap editor and emits bubbled input', () => {
   assert.ok(setContentArg);
 });
 
+test('Claude ignores timestamp chrome when reading user turns', () => {
+  const user = element({ text:'Tradeoff?', attrs:{'data-testid':'user-message'} });
+  const chrome = element({ text:'1 minute ago\n2:15 PM', attrs:{'data-testid':'user-message-timestamp'} });
+  const doc = docWith({
+    '[data-testid="user-message"]':[user],
+    '[data-testid*="user-message"]':[user, chrome]
+  });
+  const adapter = claude.createSimpleClaudeAdapter({ doc, writeInMain:async () => ({ ok:true }) });
+  assert.deepEqual(adapter.readUserTurns(), [{ id:'claude-user-1', text:'Tradeoff?' }]);
+});
+
 test('Claude adapter never reports write success without MAIN bridge acknowledgement', async () => {
   const composer = element({ text:'Tradeoff?' });
   const send = element();
@@ -107,6 +138,7 @@ test('Claude adapter never reports write success without MAIN bridge acknowledge
   const adapter = claude.createSimpleClaudeAdapter({ doc, writeInMain: async () => ({ ok:true, matches:true }) });
   assert.equal(adapter.isReady(), true);
   assert.equal(await adapter.write('Tradeoff?'), true);
+  composer.innerText = 'Tradeoff?\n'; composer.textContent = 'Tradeoff?\n';
   assert.equal(adapter.verifyComposer('Tradeoff?'), true);
   assert.equal(adapter.submit(), true);
   assert.equal(await adapter.verifyRenderedTurn('Tradeoff?', { timeoutMs:0 }), true);

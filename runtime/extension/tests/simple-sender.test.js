@@ -83,6 +83,18 @@ test('sender restores bounded seen keys across same-session navigation without l
   assert.ok(persisted.includes('id:first-live'));
 });
 
+test('sender treats a fallback id upgrade as the same already emitted turn', async () => {
+  const s = source([]);
+  const emitted = [];
+  const sender = mod.createSimpleSender({ readTurns:s.read, onTurn:turn => emitted.push(turn) });
+  sender.prime();
+  s.set([{ id:'chatgpt-user-1', text:'Introduce yourself.' }]);
+  await sender.scan();
+  s.set([{ id:'prompt-9', text:'Introduce yourself.' }]);
+  await sender.scan();
+  assert.deepEqual(emitted, [{ id:'chatgpt-user-1', text:'Introduce yourself.' }]);
+});
+
 test('sender restored seen keys suppress duplicates on a later restart', async () => {
   const turns = [{ id:'old', text:'Old' }, { id:'first-live', text:'Activation metric?' }];
   let persisted = ['id:old','id:first-live'];

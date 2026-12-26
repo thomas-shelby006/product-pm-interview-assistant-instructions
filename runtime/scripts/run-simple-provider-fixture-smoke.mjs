@@ -236,6 +236,10 @@ try {
     section.dataset.turnId = 'sender-fixture-turn';
     section.textContent = 'You said: ' + ${JSON.stringify(token)};
     document.getElementById('feed').appendChild(section);
+    const answer = document.createElement('section');
+    answer.dataset.turn = 'assistant';
+    answer.textContent = 'Fixture answer started.';
+    document.getElementById('feed').appendChild(answer);
     window.__pmiaFixtureSubmittedAt = Date.now();
     return true;
   })()`);
