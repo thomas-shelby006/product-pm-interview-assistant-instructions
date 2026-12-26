@@ -16,7 +16,7 @@ export function createSimpleClaudeAdapter({ doc = document, writeInMain } = {}) 
     const result = [];
     for (const node of uniqueNodes(doc, USER)) {
         const text = normalizeText(cleanUser(nodeText(node)));
-        if (!text || /^(just now|\d+\s+minutes?\s+ago|\d+\s+hours?\s+ago|yesterday)\b/i.test(text) || /^\d{1,2}:\d{2}\s*[AP]M$/i.test(text)) continue;
+        if (!text || /^(?:just now|yesterday|\d+\s+minutes?\s+ago|\d+\s+hours?\s+ago)(?:\s+\d{1,2}:\d{2}\s*[AP]M)?$/i.test(text.replace(/\n/g, ' ')) || /^\d{1,2}:\d{2}\s*[AP]M$/i.test(text)) continue;
         const id = String(node.getAttribute?.('data-message-id') || node.id || '').trim();
         result.push({ id:id || `claude-user-${result.length + 1}`, text });
     }

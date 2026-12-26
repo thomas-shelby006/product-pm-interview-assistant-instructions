@@ -70,10 +70,10 @@ function roleStatus(role, turnId) {
 
 function renderStatus() {
   const ready = deriveReadiness({ meta:snapshot.meta || {}, snapshot });
-  connection.textContent = bootNote || ready.label;
-  connection.classList.toggle('off', bootNote ? bootNote.startsWith('Boot failed') : ready.state !== 'ready');
-  byId('readiness').textContent = ready.label;
-  byId('statusDetail').textContent = bootNote || ready.detail;
+  const showBoot = bootNote === 'Sending boot prompt' || (Boolean(bootNote) && ready.state === 'ready');
+  connection.textContent = showBoot ? bootNote : ready.label;
+  connection.classList.toggle('off', showBoot ? bootNote.startsWith('Boot failed') : ready.state !== 'ready');
+  byId('readiness').textContent = ready.label; byId('statusDetail').textContent = showBoot ? bootNote : ready.detail;
   const latest = [...(snapshot.stages || [])].reverse().find(value => value.turnId)?.turnId || '';
   for (const role of ['sender','receiver','comparison']) {
     const node = path.querySelector(`[data-role="${role}"] em`);

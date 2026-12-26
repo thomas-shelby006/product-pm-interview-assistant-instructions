@@ -132,6 +132,27 @@ test('sender still forwards boot to the answer windows when Window 1 render proo
   assert.equal(port.sent.find(value => value.type === 'turn')?.turn.text, 'You are a Product Manager interview assistant.');
 });
 
+test('sender forwards the answered question when an earlier Window 1 user turn never received a reply', async () => {
+  const port = fakePort();
+  let users = [];
+  let convo = [];
+  const adapter = { readUserTurns:() => users, readConversationTurns:() => convo };
+  const runtime = mod.createSimpleContentRuntime({
+    config:{ sessionId:'s1', role:'sender', provider:'chatgpt' }, adapter, port
+  });
+  runtime.start();
+  users = [{ id:'failed', text:'Canceled first attempt?' }, { id:'ok', text:'What is a north star metric?' }];
+  convo = [
+    { role:'user', text:'Canceled first attempt?' },
+    { role:'user', text:'What is a north star metric?' },
+    { role:'assistant', text:'A north star metric is the one measure of delivered value.' }
+  ];
+  await runtime.scanSender();
+  const sent = port.sent.filter(value => value.type === 'turn');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].turn.text, 'What is a north star metric?');
+});
+
 test('sender waits for the Window 1 assistant reply before forwarding a growing question', async () => {
   const port = fakePort();
   let users = [];

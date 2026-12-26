@@ -124,6 +124,18 @@ test('Claude ignores timestamp chrome when reading user turns', () => {
   assert.deepEqual(adapter.readUserTurns(), [{ id:'claude-user-1', text:'Tradeoff?' }]);
 });
 
+test('Claude keeps a real question that begins with a relative time', () => {
+  const question = 'Yesterday, our activation rate fell by 20%. How would you investigate?';
+  const user = element({ text:question, attrs:{'data-testid':'user-message','data-message-id':'y1'} });
+  const chrome = element({ text:'Yesterday', attrs:{'data-testid':'user-message-timestamp'} });
+  const doc = docWith({
+    '[data-testid="user-message"]':[user],
+    '[data-testid*="user-message"]':[user, chrome]
+  });
+  const adapter = claude.createSimpleClaudeAdapter({ doc, writeInMain:async () => ({ ok:true }) });
+  assert.deepEqual(adapter.readUserTurns(), [{ id:'y1', text:question }]);
+});
+
 test('Claude adapter never reports write success without MAIN bridge acknowledgement', async () => {
   const composer = element({ text:'Tradeoff?' });
   const send = element();
